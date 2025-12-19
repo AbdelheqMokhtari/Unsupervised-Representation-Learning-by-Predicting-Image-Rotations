@@ -27,37 +27,67 @@ class RotationCNN(nn.Module):
     def __init__(self):
         super(RotationCNN, self).__init__()
         
-        # Block 1: Input (1, 28, 28) -> (32, 14, 14)
-        self.conv1 = nn.Conv2d(1, 32, kernel_size=3, padding=1)
-        self.bn1 = nn.BatchNorm2d(32)
-        self.pool = nn.MaxPool2d(2, 2)
+        # --- Block 1: 64 Filters ---
+        # Input: (1, 28, 28)
+        self.block1 = nn.Sequential(
+            nn.Conv2d(1, 64, kernel_size=3, padding=1),
+            nn.BatchNorm2d(64),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(64, 64, kernel_size=3, padding=1),
+            nn.BatchNorm2d(64),
+            nn.ReLU(inplace=True),
+            nn.MaxPool2d(kernel_size=2, stride=2) 
+        ) # Output: (64, 14, 14)
         
-        # Block 2: (32, 14, 14) -> (64, 7, 7)
-        self.conv2 = nn.Conv2d(32, 64, kernel_size=3, padding=1)
-        self.bn2 = nn.BatchNorm2d(64)
+        # --- Block 2: 128 Filters ---
+        self.block2 = nn.Sequential(
+            nn.Conv2d(64, 128, kernel_size=3, padding=1),
+            nn.BatchNorm2d(128),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(128, 128, kernel_size=3, padding=1),
+            nn.BatchNorm2d(128),
+            nn.ReLU(inplace=True),
+            nn.MaxPool2d(kernel_size=2, stride=2)
+        ) # Output: (128, 7, 7)
         
-        # Block 3: (64, 7, 7) -> (128, 3, 3)
-        self.conv3 = nn.Conv2d(64, 128, kernel_size=3, padding=1)
-        self.bn3 = nn.BatchNorm2d(128)
+        # --- Block 3: 256 Filters (Simplified VGG) ---
+        self.block3 = nn.Sequential(
+            nn.Conv2d(128, 256, kernel_size=3, padding=1),
+            nn.BatchNorm2d(256),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(256, 256, kernel_size=3, padding=1),
+            nn.BatchNorm2d(256),
+            nn.ReLU(inplace=True),
+            nn.MaxPool2d(kernel_size=2, stride=2)
+        ) # Output: (256, 3, 3)
+
+        # --- Adaptive Pooling ---
+        # Ensures output is always (256, 3, 3) regardless of input variations
+        self.avgpool = nn.AdaptiveAvgPool2d((3, 3))
         
-        # Flatten
-        self.flatten_dim = 128 * 3 * 3
+        # --- Classifier ---
+        self.flatten_dim = 256 * 3 * 3
         
-        # Fully Connected Layers with Dropout
-        # Dropout helps prevent overfitting by randomly zeroing elements
-        self.fc1 = nn.Linear(self.flatten_dim, 256)
-        self.dropout1 = nn.Dropout(0.5) 
-        
-        self.fc2 = nn.Linear(256, 4) # Output: 4 classes
+        self.fc_layers = nn.Sequential(
+            nn.Linear(self.flatten_dim, 1024),
+            nn.ReLU(inplace=True),
+            nn.Dropout(0.5),
+            nn.Linear(1024, 512),
+            nn.ReLU(inplace=True),
+            nn.Dropout(0.5),
+            # Final Layer: 4 Outputs (0, 90, 180, 270)
+            # Note: For Phase 2, you will replace this specific layer
+            nn.Linear(512, 4) 
+        )
 
     def forward(self, x):
-        x = self.pool(F.relu(self.bn1(self.conv1(x))))
-        x = self.pool(F.relu(self.bn2(self.conv2(x))))
-        x = self.pool(F.relu(self.bn3(self.conv3(x))))
-        x = x.view(-1, self.flatten_dim)
-        x = F.relu(self.fc1(x))
-        x = self.dropout1(x)
-        x = self.fc2(x)
+        x = self.block1(x)
+        x = self.block2(x)
+        x = self.block3(x)
+        
+        x = self.avgpool(x)
+        x = torch.flatten(x, 1)
+        x = self.fc_layers(x)
         return x
 
 # ==========================================
